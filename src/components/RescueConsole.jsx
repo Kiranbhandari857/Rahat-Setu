@@ -1,15 +1,18 @@
 import { Truck, MapPin, Building2, Users, CheckCircle2, Navigation } from 'lucide-react';
 
-const STATUS_STEPS = ['En Route', 'On-Scene', 'Hospital Triage', 'Resolved'];
+const STATUS_STEPS = ['Accepted', 'En Route', 'On Site', 'Completed'];
 
 export default function RescueConsole({
   incidents,
   teams,
   hospitals,
+  activeTeamId,
+  setActiveTeamId,
   onAdvanceStatus,
   onUpdateCasualties,
 }) {
-  const activeMissions = incidents.filter((inc) => inc.assignedTeamId);
+  // A rescue team only sees incidents assigned to it
+  const activeMissions = incidents.filter((inc) => inc.assignedTeamId === activeTeamId);
 
   return (
     <div className="space-y-6">
@@ -23,17 +26,30 @@ export default function RescueConsole({
             Real-time mission status progression and on-scene casualty triage logging.
           </p>
         </div>
-        <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 self-start">
-          {activeMissions.length} Active Missions
-        </span>
+        <div className="flex items-center gap-2 self-start">
+          <select
+            value={activeTeamId}
+            onChange={(e) => setActiveTeamId(e.target.value)}
+            className="rounded-xl bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+          >
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            {activeMissions.length} Assigned
+          </span>
+        </div>
       </div>
 
       {activeMissions.length === 0 ? (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-10 text-center">
           <Navigation className="w-8 h-8 text-slate-600 mx-auto mb-3" />
-          <p className="text-sm font-medium text-slate-300">No rescue units dispatched yet.</p>
+          <p className="text-sm font-medium text-slate-300">No incidents assigned to this team yet.</p>
           <p className="text-xs text-slate-500 mt-1">
-            Dispatch a team from the Control Room tab to view live field missions here.
+            Assign this team from the Control Room tab and the mission appears here instantly.
           </p>
         </div>
       ) : (
@@ -59,6 +75,10 @@ export default function RescueConsole({
                       <MapPin className="w-4 h-4 text-rose-400" />
                       {inc.location}
                     </h3>
+                    <p className="text-xs text-slate-300 mt-1">{inc.description}</p>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      {inc.priority === 'SOS' ? 'PRIORITY: SOS • ' : ''}AI: {inc.yoloLabel}
+                    </p>
                   </div>
                   <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                     {inc.status}
@@ -128,7 +148,7 @@ export default function RescueConsole({
                               : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
                           }`}
                         >
-                          {step === 'Resolved' && active && (
+                          {step === 'Completed' && active && (
                             <CheckCircle2 className="w-3 h-3 inline mr-1" />
                           )}
                           {step}

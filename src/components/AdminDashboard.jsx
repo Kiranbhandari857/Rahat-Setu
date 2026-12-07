@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   MapPin,
 } from 'lucide-react';
+import { API_URL } from '../api.js';
 import {
   ResponsiveContainer,
   LineChart,
@@ -41,10 +42,12 @@ function haversineKm(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export default function AdminDashboard({ incidents, teams, hospitals, onDispatch }) {
+export default function AdminDashboard({ incidents, teams, hospitals, alerts = [], onDispatch, onVerify, onSendAlert }) {
   const [selectedId, setSelectedId] = useState(incidents[0]?.id || null);
   const [selectedTeamId, setSelectedTeamId] = useState('');
   const [selectedHospitalId, setSelectedHospitalId] = useState('');
+  const [alertText, setAlertText] = useState('');
+  const [alertSeverity, setAlertSeverity] = useState('Warning');
 
   const selectedIncident = useMemo(
     () => incidents.find((i) => i.id === selectedId) || incidents[0],
@@ -74,16 +77,25 @@ export default function AdminDashboard({ incidents, teams, hospitals, onDispatch
   const availableTeamsCount = teams.filter((t) => t.status === 'Available').length;
   const deployedTeamsCount = teams.filter((t) => t.status === 'Deployed').length;
 
-  const handleDispatchSubmit = (e) => {
+  const handleDispatchSubmit = async (e) => {
     e.preventDefault();
     if (!selectedIncident) return;
     const teamToUse = selectedTeamId || sortedTeams.find((t) => t.status === 'Available')?.id || sortedTeams[0]?.id;
     const hospToUse = selectedHospitalId || sortedHospitals[0]?.id;
     if (teamToUse && hospToUse) {
-      onDispatch(selectedIncident.id, teamToUse, hospToUse);
-      setSelectedTeamId('');
-      setSelectedHospitalId('');
+      const ok = await onDispatch(selectedIncident.id, teamToUse, hospToUse);
+      if (ok) {
+        setSelectedTeamId('');
+        setSelectedHospitalId('');
+      }
     }
+  };
+
+  const handleAlertSubmit = async (e) => {
+    e.preventDefault();
+    if (!alertText.trim()) return;
+    const ok = await onSendAlert(alertText, alertSeverity);
+    if (ok) setAlertText('');
   };
 
   return (
@@ -107,6 +119,39 @@ export default function AdminDashboard({ incidents, teams, hospitals, onDispatch
           <p className="text-2xl font-bold text-cyan-400 mt-1">90%</p>
         </div>
       </div>
+
+      {/* Disaster Alert Broadcast */}
+      <form
+        onSubmit={handleAlertSubmit}
+        className="rounded-2xl border border-rose-500/30 bg-slate-900/80 p-4 flex flex-col sm:flex-row gap-3 sm:items-center"
+      >
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-rose-300 shrink-0">
+          <ShieldAlert className="w-4 h-4" />
+          Broadcast Disaster Alert
+        </div>
+        <input
+          type="text"
+          value={alertText}
+          onChange={(e) => setAlertText(e.target.value)}
+          placeholder="e.g., Rispana river crossing danger level - avoid low-lying areas"
+          className="flex-1 rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-rose-500"
+        />
+        <select
+          value={alertSeverity}
+          onChange={(e) => setAlertSeverity(e.target.value)}
+          className="rounded-xl bg-slate-950 border border-slate-800 px-3 py-2.5 text-xs text-white"
+        >
+          <option>Info</option>
+          <option>Warning</option>
+          <option>Critical</option>
+        </select>
+        <button
+          type="submit"
+          className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs cursor-pointer"
+        >
+          Send Alert{alerts.length > 0 ? ` (${alerts.length} sent)` : ''}
+        </button>
+      </form>
 
       {/* Main 2-Column Command Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -157,6 +202,43 @@ export default function AdminDashboard({ incidents, teams, hospitals, onDispatch
               );
             })}
           </div>
+
+          {/* Incident review + verification */}
+          {selectedIncident && (
+            <div className="rounded-xl border border-slate-800 bg-slate-950/90 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Incident Review • {selectedIncident.id}
+                </p>
+                {selectedIncident.priority === 'SOS' && (
+                  <span className="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[11px] font-bold">
+                    SOS
+                  </span>
+                )}
+              </div>
+              <p className="text-sm text-slate-200">{selectedIncident.description}</p>
+              <p className="text-[11px] text-slate-400 font-mono">
+                {selectedIncident.lat}°N, {selectedIncident.lng}°E • AI: {selectedIncident.yoloLabel}
+              </p>
+              {selectedIncident.imageUrl && (
+                <img
+                  src={`${API_URL}${selectedIncident.imageUrl}`}
+                  alt="Citizen upload"
+                  className="h-32 rounded-lg border border-slate-800 object-cover"
+                />
+              )}
+              {selectedIncident.status === 'Reported' && (
+                <button
+                  type="button"
+                  onClick={() => onVerify(selectedIncident.id)}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Verify Report
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Haversine Dispatch Form */}
           {selectedIncident && (

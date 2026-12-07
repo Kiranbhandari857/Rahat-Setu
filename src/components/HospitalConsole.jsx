@@ -6,8 +6,9 @@ export default function HospitalConsole({
   onAdjustBed,
   onAdmitCasualties,
 }) {
+  // Hospital is informed as soon as the Control Room links it to an incident
   const incomingAlerts = incidents.filter(
-    (inc) => inc.assignedHospitalId && (inc.casualties > 0 || inc.status === 'Hospital Triage')
+    (inc) => inc.assignedHospitalId && inc.status !== 'Completed'
   );
 
   return (
@@ -31,7 +32,9 @@ export default function HospitalConsole({
           >
             <div>
               <h3 className="text-base font-semibold text-white">{h.name}</h3>
-              <p className="text-xs text-slate-400 mt-0.5">MSCC Live Surge Capacity</p>
+              <p className="text-xs text-slate-400 mt-0.5">
+                MSCC Live Surge Capacity • Updated {h.lastUpdated}
+              </p>
             </div>
 
             <div className="space-y-3">
@@ -86,7 +89,7 @@ export default function HospitalConsole({
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-6 text-center">
             <AlertCircle className="w-6 h-6 text-slate-600 mx-auto mb-2" />
             <p className="text-xs text-slate-400">
-              No incoming casualties logged yet. Log casualties in the Rescue Team tab to trigger triage alerts.
+              No incident linked to a hospital yet. Assign a team from the Control Room tab and it appears here.
             </p>
           </div>
         ) : (
@@ -104,13 +107,14 @@ export default function HospitalConsole({
                     </p>
                     <p className="text-xs text-amber-200/80 mt-0.5">
                       Target: <strong>{targetHosp?.name}</strong> • Incoming Casualties:{' '}
-                      <strong>{inc.casualties}</strong>
+                      <strong>{inc.casualties}</strong> (Admitted: {inc.admitted || 0})
                     </p>
                   </div>
                   <button
                     type="button"
+                    disabled={inc.casualties - (inc.admitted || 0) <= 0}
                     onClick={() => onAdmitCasualties(inc)}
-                    className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition-all"
+                    className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     Admit & Decrement Surge Beds

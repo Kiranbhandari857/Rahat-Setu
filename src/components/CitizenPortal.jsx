@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Waves,
   Flame,
@@ -11,7 +11,6 @@ import {
   Clock,
   CheckCircle2,
   AlertTriangle,
-  Sparkles,
   ShieldCheck,
 } from 'lucide-react';
 
@@ -62,13 +61,35 @@ function haversineKm(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export default function CitizenPortal({ incidents, hospitals, onCreateIncident }) {
+export default function CitizenPortal({ incidents, hospitals, alerts = [], onCreateIncident }) {
   const [type, setType] = useState('Flood');
   const [location, setLocation] = useState('Sahastradhara Road Sector-2');
   const [description, setDescription] = useState('');
   const [coords, setCoords] = useState({ lat: 30.335, lng: 78.055, x: 58, y: 42 });
-  const [visionPreview, setVisionPreview] = useState(false);
   const [submittedId, setSubmittedId] = useState(null);
+  const [imageFile, setImageFile] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState('Detecting your location via GPS…');
+
+  // Auto GPS when the portal opens (needs HTTPS or localhost; manual pin is the fallback)
+  useEffect(() => {
+    if (!navigator.geolocation) {
+      setGpsStatus('GPS not supported - tap the map to pin manually');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(5));
+        const lng = Number(pos.coords.longitude.toFixed(5));
+        const x = Math.max(5, Math.min(95, ((lng - 77.98) / 0.13) * 100));
+        const y = Math.max(8, Math.min(92, ((30.38 - lat) / 0.1) * 100));
+        setCoords({ lat, lng, x, y });
+        setGpsStatus('Location captured automatically via GPS');
+      },
+      () => setGpsStatus('GPS unavailable or denied - tap the map to pin manually'),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  }, []);
 
   const sortedHospitals = useMemo(() => {
     return [...hospitals]
@@ -91,24 +112,49 @@ export default function CitizenPortal({ incidents, hospitals, onCreateIncident }
     setCoords({ lat, lng, x: xPct, y: yPct });
   };
 
+  const submitReport = async (priority) => {
+    setSubmitting(true);
+    try {
+      const newId = await onCreateIncident({
+        type,
+        location,
+        lat: coords.lat,
+        lng: coords.lng,
+        description,
+        imageFile,
+        priority,
+      });
+      setSubmittedId(newId);
+      setDescription('');
+      setImageFile(null);
+      setTimeout(() => setSubmittedId(null), 4000);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    const newId = onCreateIncident({
-      type,
-      location,
-      lat: coords.lat,
-      lng: coords.lng,
-      description,
-      visionPreview,
-    });
-    setSubmittedId(newId);
-    setDescription('');
-    setVisionPreview(false);
-    setTimeout(() => setSubmittedId(null), 4000);
+    submitReport('Normal');
   };
 
   return (
     <div className="space-y-6">
+      {/* Disaster alerts broadcast by the Control Room */}
+      {alerts.slice(0, 2).map((a) => (
+        <div key={a.id} className="flex items-start gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4">
+          <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-300">
+              Disaster Alert • {a.severity} • {a.time}
+            </p>
+            <p className="text-sm text-white mt-0.5">{a.message}</p>
+          </div>
+        </div>
+      ))}
+
       {/* Visual Hero Banner */}
       <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
         <img
@@ -208,13 +254,14 @@ export default function CitizenPortal({ incidents, hospitals, onCreateIncident }
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                2. Tap Radar Map to Pin GPS Coordinates
+                2. GPS Location (auto) - tap map to adjust
               </label>
               <span className="font-mono text-xs px-2.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
                 {coords.lat}°N, {coords.lng}°E
               </span>
             </div>
 
+            <p className="text-[11px] text-slate-500 mb-2">{gpsStatus}</p>
             <div
               onClick={handleMapClick}
               className="relative h-48 rounded-xl border border-slate-700/80 bg-slate-950 overflow-hidden cursor-crosshair group"
@@ -258,29 +305,21 @@ export default function CitizenPortal({ incidents, hospitals, onCreateIncident }
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                YOLOv8n Image Inference (FastAPI)
+                Upload Incident Image
               </label>
-              <button
-                type="button"
-                onClick={() => setVisionPreview((v) => !v)}
-                className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-medium flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                  visionPreview
-                    ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
-                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
-                }`}
-              >
-                {visionPreview ? (
-                  <>
-                    <Sparkles className="w-4 h-4 text-emerald-400" />
-                    YOLOv8n Verified (91% Conf.)
-                  </>
-                ) : (
-                  <>
-                    <Camera className="w-4 h-4 text-slate-400" />
-                    Simulate YOLOv8n Image Check
-                  </>
-                )}
-              </button>
+              <label className="w-full rounded-xl border border-dashed border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-300 hover:border-emerald-500/60 flex items-center justify-center gap-2 cursor-pointer truncate">
+                <Camera className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="truncate">{imageFile ? imageFile.name : 'Choose / capture photo (optional)'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => setImageFile(e.target.files?.[0] || null)}
+                />
+              </label>
+              <p className="text-[10px] text-slate-500 mt-1">
+                Server runs AI analysis on the image (labelled simulated until YOLOv8 weights are connected).
+              </p>
             </div>
           </div>
 
@@ -304,6 +343,16 @@ export default function CitizenPortal({ incidents, hospitals, onCreateIncident }
           >
             <Send className="w-4 h-4" />
             Submit Incident to Shared Control Room
+          </button>
+
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => submitReport('SOS')}
+            className="w-full py-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-rose-500/30 transition-all cursor-pointer disabled:opacity-60"
+          >
+            <AlertTriangle className="w-4 h-4" />
+            SOS - Send Emergency Request Now
           </button>
         </form>
 
