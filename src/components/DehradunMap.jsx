@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { LocateFixed } from 'lucide-react';
 
 export default function DehradunMap({
   incidents = [],
@@ -23,9 +24,72 @@ export default function DehradunMap({
   const lastBoundsKeyRef = useRef('');
 
   const [mapStyle, setMapStyle] = useState('dark');
+  const [userCoords, setUserCoords] = useState(null);
+  const [locating, setLocating] = useState(false);
 
   onSelectLocationRef.current = onSelectLocation;
   onSelectIncidentRef.current = onSelectIncident;
+
+  // Center map on the user's live GPS location
+  const handleLocateMe = () => {
+    if (!navigator.geolocation) {
+      alert('Geolocation is not supported by your browser.');
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const lat = Number(position.coords.latitude.toFixed(4));
+        const lng = Number(position.coords.longitude.toFixed(4));
+
+        setUserCoords({ lat, lng });
+
+        if (coordsHudRef.current) {
+          coordsHudRef.current.textContent = `LAT ${lat.toFixed(4)}°N • LNG ${lng.toFixed(4)}°E`;
+        }
+
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.flyTo([lat, lng], 14, { duration: 1.0 });
+        }
+
+        if (onSelectLocationRef.current) {
+          onSelectLocationRef.current({ lat, lng });
+          try {
+            const res = await fetch(
+              `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=14`
+            );
+            const data = await res.json();
+            const addr = data.address || {};
+            const place =
+              addr.suburb ||
+              addr.town ||
+              addr.city ||
+              addr.village ||
+              addr.county ||
+              addr.state_district ||
+              'Live GPS Location';
+            const district =
+              addr.state_district && addr.state_district !== place
+                ? `, ${addr.state_district}`
+                : '';
+            onSelectLocationRef.current({ lat, lng, placeName: `${place}${district}` });
+          } catch {
+            onSelectLocationRef.current({ lat, lng, placeName: `GPS (${lat}, ${lng})` });
+          }
+        }
+
+        setLocating(false);
+      },
+      () => {
+        setLocating(false);
+        alert(
+          'Unable to fetch location. Please allow Location permission in Chrome and macOS System Settings.'
+        );
+      },
+      { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
+    );
+  };
 
   // 1. Initialize Leaflet Map once (Uttarakhand state view)
   useEffect(() => {
@@ -133,19 +197,16 @@ export default function DehradunMap({
     layer.clearLayers();
     const allRoutePoints = [];
 
-    // Draw Google-Maps-style road polylines
     routes.forEach((route) => {
       if (!route?.coordinates?.length) return;
       allRoutePoints.push(...route.coordinates);
 
-      // Subtle outer glow
       L.polyline(route.coordinates, {
         color: route.color || '#38bdf8',
         weight: 8,
         opacity: 0.22,
       }).addTo(layer);
 
-      // Core route line
       const line = L.polyline(route.coordinates, {
         color: route.color || '#38bdf8',
         weight: 4,
@@ -158,7 +219,6 @@ export default function DehradunMap({
       }
     });
 
-    // Auto-frame the active route once when route coordinates change
     if (allRoutePoints.length > 1) {
       const boundsKey = `${allRoutePoints[0][0]},${allRoutePoints[0][1]}-${
         allRoutePoints[allRoutePoints.length - 1][0]
@@ -235,6 +295,23 @@ export default function DehradunMap({
       marker.addTo(layer);
     });
 
+    if (userCoords?.lat && userCoords?.lng) {
+      L.circleMarker([userCoords.lat, userCoords.lng], {
+        radius: 9,
+        color: '#ffffff',
+        fillColor: '#06b6d4',
+        fillOpacity: 1,
+        weight: 3,
+      })
+        .bindPopup(
+          `<div style="font-size:12px">
+            <strong style="color:#22d3ee">📡 Your Current GPS Location</strong><br/>
+            Lat: ${userCoords.lat}°N • Lng: ${userCoords.lng}°E
+          </div>`
+        )
+        .addTo(layer);
+    }
+
     if (selectedCoords?.lat && selectedCoords?.lng) {
       L.circleMarker([selectedCoords.lat, selectedCoords.lng], {
         radius: 10,
@@ -256,6 +333,8 @@ export default function DehradunMap({
     hospitals,
     teams,
     routes,
+    userCoords?.lat,
+    userCoords?.lng,
     selectedCoords?.lat,
     selectedCoords?.lng,
     selectedIncidentId,
@@ -265,30 +344,43 @@ export default function DehradunMap({
     <div className="relative rounded-xl overflow-hidden border border-slate-800">
       <div ref={mapContainerRef} className={`w-full ${height} z-0`} />
 
-      {/* Top-Right Map Style Switcher */}
-      <div className="absolute top-2.5 right-2.5 z-[400] flex bg-slate-950/90 backdrop-blur p-1 rounded-lg border border-slate-700 text-[11px] font-medium">
+      {/* Top-Right Current Location + Map Style Switcher */}
+      <div className="absolute top-2.5 right-2.5 z-[400] flex items-center gap-2">
         <button
           type="button"
-          onClick={() => setMapStyle('dark')}
-          className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-            mapStyle === 'dark'
-              ? 'bg-emerald-500 text-slate-950 font-bold'
-              : 'text-slate-300 hover:text-white'
-          }`}
+          onClick={handleLocateMe}
+          disabled={locating}
+          title="Center map on my current location"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 backdrop-blur border border-slate-700 text-[11px] font-semibold text-cyan-300 transition-colors cursor-pointer disabled:opacity-50"
         >
-          Dark GIS
+          <LocateFixed className={`w-3.5 h-3.5 ${locating ? 'animate-spin' : ''}`} />
+          {locating ? 'Locating...' : 'My Location'}
         </button>
-        <button
-          type="button"
-          onClick={() => setMapStyle('satellite')}
-          className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-            mapStyle === 'satellite'
-              ? 'bg-emerald-500 text-slate-950 font-bold'
-              : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          Satellite
-        </button>
+
+        <div className="flex bg-slate-950/90 backdrop-blur p-1 rounded-lg border border-slate-700 text-[11px] font-medium">
+          <button
+            type="button"
+            onClick={() => setMapStyle('dark')}
+            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+              mapStyle === 'dark'
+                ? 'bg-emerald-500 text-slate-950 font-bold'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            Dark GIS
+          </button>
+          <button
+            type="button"
+            onClick={() => setMapStyle('satellite')}
+            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+              mapStyle === 'satellite'
+                ? 'bg-emerald-500 text-slate-950 font-bold'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            Satellite
+          </button>
+        </div>
       </div>
 
       {/* Bottom-Left Legend */}
@@ -299,6 +391,11 @@ export default function DehradunMap({
         <span className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Hospital
         </span>
+        {userCoords && (
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 border border-white" /> You
+          </span>
+        )}
         {teams.length > 0 && (
           <span className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> Rescue Unit
